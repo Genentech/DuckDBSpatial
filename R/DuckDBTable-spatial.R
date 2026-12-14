@@ -679,7 +679,7 @@ st_geometry.DuckDBTable <- function(obj, ...) {
 st_crs.DuckDBTable <- function(x, ..., geom = "geometry") {
     if (!hasGeometry(x, geom))
         stop("'", geom, "' is not a GEOMETRY column of 'x'")
-    aggr <- list(crs = call("FIRST", call("ST_CRS", x@datacols[[geom]])))
+    aggr <- list(crs = call("ST_CRS", call("FIRST", x@datacols[[geom]])))
     res <- as.data.frame(summarize(tblconn(x, select = FALSE), !!!aggr))
     st_crs(res[["crs"]])
 }

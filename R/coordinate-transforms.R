@@ -164,6 +164,27 @@ asCoordinateTransform <- function(x) {
     if (inherits(x, "CoordinateTransform")) return(x)
     if (!is.list(x) || is.null(x$type))
         stop("not a transform: expected a list with a 'type' field")
+    ct <- .asCoordinateTransform(x)
+    for (side in c("input", "output")) {
+        axes <- .dictAxisNames(x[[side]])
+        if (length(axes))
+            ct[[paste0(side, "_axes")]] <- axes
+    }
+    ct
+}
+
+.dictAxisNames <- function(system) {
+    axes <- if (is.list(system)) system[["axes"]] else system
+    if (is.null(axes))
+        return(NULL)
+    if (is.list(axes))
+        axes <- vapply(axes, function(a) {
+            if (is.list(a)) as.character(a[["name"]] %||% NA) else as.character(a)
+        }, "")
+    if (is.character(axes) && !anyNA(axes)) axes else NULL
+}
+
+.asCoordinateTransform <- function(x) {
     switch(x$type,
         identity = ctIdentity(),
         scale = ctScale(x$scale),
@@ -337,6 +358,15 @@ ctInvert <- function(transform) {
 # data engine is 2-D. Used by st_affine() and transformLayer().
 .ctTo2DAffine <- function(x) {
     if (inherits(x, "CoordinateTransform")) {
+        for (side in c("input_axes", "output_axes")) {
+            axes <- x[[side]]
+            if (identical(sort(axes), c("x", "y")) && !identical(axes, c("x", "y")))
+                stop("the transform records its ", sub("_axes", "", side),
+                     " axes as (", paste(axes, collapse = ", "), "), but ",
+                     "this function takes coordinates in (x, y) order; ",
+                     "reorder the transform, or use ctBetween() with the ",
+                     "axis orders of the coordinate systems")
+        }
         m <- ctAffineMatrix(x, c("x", "y"), c("x", "y"))
         if (!identical(dim(m), c(3L, 3L)))
             stop("transform is not 2-D-expressible (produces ", nrow(m) - 1L,

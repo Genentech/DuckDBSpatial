@@ -117,7 +117,7 @@ function(from, to, layer = NULL, crs = NULL, geom = "geometry",
 
     geom_sql <- switch(crs_mode,
                        keep = '"geom"',
-                       unknown = '"geom"::GEOMETRY',
+                       unknown = 'ST_AsWKB("geom")',
                        assign = sprintf('ST_SetCRS("geom", %s)', .sql_string(.crs_to_sql(crs))))
     select_sql <- sprintf("SELECT %s FROM %s",
                           paste(c(vapply(kept, .sql_identifier, ""),
@@ -244,7 +244,9 @@ function(path, layer = NULL, crs = NULL, keycol = NULL, geom = "geometry",
 }
 
 # DuckDB writes its own GeoParquet metadata, with the CRS in it, when the
-# geometry has a CRS; the codec is the one that the rest of the suite writes
+# geometry has a CRS. For a geometry without one the column is written as plain
+# WKB, so that the metadata written here is the only 'geo' key of the file. The
+# codec is the one that the rest of the suite writes.
 .parquet_copy_options <- function() {
     compression <- resolveParquetCompression()
     c("FORMAT PARQUET",
@@ -279,7 +281,7 @@ function(path, layer = NULL, crs = NULL, keycol = NULL, geom = "geometry",
         paste(.json_string(unname(.geoparquet_types[types])), collapse = ",")
     } else ""
     bbox <- unlist(info[c("xmin", "ymin", "xmax", "ymax")])
-    bbox_json <- if (length(bbox) == 4L && all(is.finite(bbox))) {
+    bbox_json <- if (length(bbox) == 4L && all(is.finite(bbox)) && !isTRUE(info[["has_z"]])) {
         sprintf('"bbox":[%s],', paste(sprintf("%.17g", bbox), collapse = ","))
     } else ""
     sprintf(paste0('{"version":"1.0.0","primary_column":%s,"columns":{%s:',

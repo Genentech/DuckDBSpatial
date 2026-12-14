@@ -1,6 +1,6 @@
 Package: DuckDBSpatial
-Version: 1.1.2
-Date: 2026-11-25
+Version: 1.1.3
+Date: 2026-12-13
 Title: DuckDB-Backed Spatial Data Structures
 Description:
     Provides DuckDB-backed implementations of spatial data structures for efficient
@@ -58,4 +58,4 @@ Collate:
     'points-coord-index.R'
     'writeGeoParquet.R'
     'zzz.R'
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

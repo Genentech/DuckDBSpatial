@@ -11,7 +11,11 @@ transformLayer(x, transform, x_col = "x", y_col = "y", geom = "geometry")
 layer.}
 
 \item{transform}{A \code{CoordinateTransform} or affine matrix (must be
-2-D-expressible; a dimensionality change errors).}
+2-D-expressible; a dimensionality change errors).
+The transform is applied to coordinates in (x, y) order. A transform
+read from a dict that records its input or output axes as (y, x) is
+refused; use \code{\link{ctBetween}} with the axis orders of the
+coordinate systems to move points between systems with other orders.}
 
 \item{x_col, y_col}{Coordinate column names for point layers (default
 \code{"x"}/\code{"y"}); set \code{x_col = NULL} to force the geometry path.}

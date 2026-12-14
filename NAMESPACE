@@ -339,7 +339,8 @@ importFrom(sf,
   st_sfc,
   st_simplify,
   st_union,
-  st_voronoi
+  st_voronoi,
+  st_z_range
 )
 importFrom(stats,setNames)
 importFrom(wk,wk_crs_projjson)

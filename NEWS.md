@@ -1,3 +1,36 @@
+# DuckDBSpatial 1.1.3
+
+## Bug fixes
+
+- `convertToGeoParquet(crs = NA)` writes one `geo` footer key. It wrote two, its
+  own and one that DuckDB adds for a geometry column, and a reader that keeps
+  the last one read the file as CRS84 instead of a file with no CRS. A geometry
+  with a Z coordinate gets no `bbox` in this case, since a four-value `bbox` is
+  wrong for it and the key is optional.
+- `st_crs()` of a table with no rows is the CRS of the geometry column, not `NA`,
+  so `writeGeoParquet()` of an empty selection no longer writes `"crs": null`.
+- `writeGeoParquet()` follows the GeoParquet footer rules more closely. A table
+  with no geometries writes `"geometry_types": []`, which means "not known",
+  where it wrote `["GeometryCollection"]`. A table with 3-D geometries writes a
+  six-value `bbox`, also when appended to. A lazy table keeps a `NULL` geometry
+  as `NULL`; it became an empty `GEOMETRYCOLLECTION` and added that type.
+- `readGeoParquet()` checks the `geo` footer of a file against the types of its
+  columns before it reads. A column declared as WKB but stored as strings
+  invalidated the shared DuckDB connection with an internal error, which every
+  later query then met. It now stops and names the column. A GeoArrow encoding
+  (`point`, `polygon`, ...) stops with a message that names the encoding, which
+  `readGeoParquet()` does not read.
+- A transform dict that records its input or output axes as `(y, x)` is refused by
+  `transformLayer()` and `st_affine()`, which take coordinates in `(x, y)` order.
+  `asCoordinateTransform()` keeps the axes that a dict records, as `input_axes`
+  and `output_axes`.
+
+## Tests
+
+- GeoParquet files written by scibis (CRS 4326 and 32633, no CRS, Z, no rows) are
+  read in the tests, and a Morton order that scibis computes is the golden for
+  `spatialSortPoints()`.
+
 # DuckDBSpatial 1.1.2
 
 ## Significant changes
