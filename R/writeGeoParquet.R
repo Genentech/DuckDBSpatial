@@ -3,8 +3,6 @@
 ###
 
 .geometryTypeToGeoParquet <- function(types, has_z = rep(FALSE, length(types))) {
-    # Map sf geometry type names to GeoParquet 1.0 type names; geometries with
-    # a Z coordinate get the spec's " Z" suffix (e.g. "Point Z")
     map <- c(POINT = "Point",
              LINESTRING = "LineString",
              POLYGON = "Polygon",
@@ -15,13 +13,27 @@
     types <- toupper(types)
     keep <- nzchar(types)
     if (!any(keep)) {
-        "GeometryCollection"
+        character()
     } else {
         out <- map[types[keep]]
         out[is.na(out)] <- "GeometryCollection"
         out <- paste0(out, ifelse(has_z[keep], " Z", ""))
         unique(as.character(out))
     }
+}
+
+#' @importFrom sf st_bbox st_z_range
+.sfcBbox <- function(sfc) {
+    bbox <- as.numeric(st_bbox(sfc))
+    if (!all(is.finite(bbox)))
+        return(NULL)
+    if (any(.sfcHasZ(sfc))) {
+        z <- suppressWarnings(as.numeric(st_z_range(sfc)))
+        if (!all(is.finite(z)))
+            return(NULL)
+        bbox <- c(bbox[1:2], z[1L], bbox[3:4], z[2L])
+    }
+    bbox
 }
 
 # Whether each geometry of an sfc has a Z coordinate
@@ -42,18 +54,10 @@
     col_spec <- list(encoding = "WKB",
                      geometry_types = as.list(geometry_types))
 
-    # bbox is OPTIONAL in the GeoParquet spec and should be OMITTED when the
-    # extent is unknown (empty / non-finite).
-    bbox <- as.numeric(st_bbox(sfc))
-    if (all(is.finite(bbox))) {
+    bbox <- .sfcBbox(sfc)
+    if (!is.null(bbox))
         col_spec[["bbox"]] <- as.list(bbox)
-    }
 
-    # A missing "crs" key means OGC:CRS84 (WGS84 lon/lat) to a reader; the spec
-    # spells "unknown" as an explicit `"crs": null`. The CRS must be a PROJJSON
-    # object, not a WKT string, so it's parsed back into a list for
-    # jsonlite::toJSON() to re-embed as a nested object. An unknown CRS, or one
-    # PROJJSON can't represent, is written as null rather than mislabeled WGS84.
     crs <- st_crs(sfc)
     projjson <- if (!is.na(crs)) {
         tryCatch(wk_crs_projjson(crs), error = function(e) NULL)
@@ -67,10 +71,6 @@
     meta <- list(version = "1.0.0",
                  primary_column = geom,
                  columns = structure(list(col_spec), names = geom))
-    # digits = NA: jsonlite::toJSON() defaults to 4 significant digits, which
-    # silently truncates the embedded CRS's ellipsoid parameters (e.g. WGS84's
-    # inverse_flattening 298.257223563 -> 298.2572) and bbox coordinates.
-    # null = "null": the default would write a NULL "crs" as `[{}]`.
     jsonlite::toJSON(meta, auto_unbox = TRUE, digits = NA, null = "null")
 }
 
@@ -89,7 +89,6 @@
     if (is.null(old_spec))
         stop("'", path, "' has no GeoParquet metadata for column '", geom, "'")
 
-    # Absent key is the spec default (CRS84); an explicit null is "unknown".
     old_crs <- if (!"crs" %in% names(old_spec)) {
         st_crs("OGC:CRS84")
     } else if (is.null(old_spec[["crs"]])) {
@@ -109,15 +108,14 @@
     old_spec[["geometry_types"]] <- as.list(unique(c(old_types, new_types)))
 
     old_bbox <- old_spec[["bbox"]]
-    new_bbox <- as.numeric(st_bbox(sfc))
-    if (!is.null(old_bbox) && all(is.finite(new_bbox))) {
-        old_bbox <- as.numeric(unlist(old_bbox))
-        old_spec[["bbox"]] <- as.list(c(pmin(old_bbox[1:2], new_bbox[1:2]),
-                                         pmax(old_bbox[3:4], new_bbox[3:4])))
+    new_bbox <- .sfcBbox(sfc)
+    old_bbox <- as.numeric(unlist(old_bbox))
+    if (length(old_bbox) %in% c(4L, 6L) && length(old_bbox) == length(new_bbox)) {
+        half <- length(old_bbox) %/% 2L
+        lo <- seq_len(half)
+        old_spec[["bbox"]] <- as.list(c(pmin(old_bbox[lo], new_bbox[lo]),
+                                         pmax(old_bbox[half + lo], new_bbox[half + lo])))
     } else {
-        # Unknown old extent (never recorded) or non-finite new extent: can't
-        # reconstruct a true combined bbox, so omit it rather than report one
-        # that silently excludes rows (bbox is optional in the spec).
         old_spec[["bbox"]] <- NULL
     }
 
@@ -241,10 +239,16 @@ function(x, path, geom = "geometry", compression = "zstd",
         stop("'append = TRUE' but '", path, "' does not exist; ",
              "write it first with 'append = FALSE'")
 
-    if (is(x, "DuckDBTable") && hasGeometry(x, geom))
-        x <- st_as_sf(x, geom = geom)
-
-    if (inherits(x, "sf")) {
+    wkb <- NULL
+    if (is(x, "DuckDBTable") && hasGeometry(x, geom)) {
+        df <- as.data.frame(x, optional = TRUE)
+        wkb <- df[[geom]]
+        if (inherits(wkb, "wk_wkb"))
+            wkb <- unclass(wkb)
+        known <- !vapply(wkb, is.null, NA)
+        sfc <- .wkb_column_to_sfc(wkb[known], st_crs(x, geom = geom))
+        df[[geom]] <- I(wkb)
+    } else if (inherits(x, "sf")) {
         df <- as.data.frame(x, optional = TRUE)
         sfc <- st_geometry(x)
         if (!geom %in% names(df)) {
@@ -271,7 +275,6 @@ function(x, path, geom = "geometry", compression = "zstd",
         }
     }
 
-    # DuckDB, which reads these files, binds a column name without regard to case
     checkParquetColumnNames(names(df))
 
     if (isTRUE(append)) {

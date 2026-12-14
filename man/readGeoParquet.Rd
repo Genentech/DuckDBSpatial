@@ -23,6 +23,12 @@ A \link[DuckDBDataFrame:DuckDBDataFrame-class]{DuckDBDataFrame}.
 \description{
 Read a GeoParquet file as a lazy \code{DuckDBDataFrame}
 }
+\details{
+When \code{path} is one file, its \code{geo} metadata is checked against the
+columns first: a geometry column that is not stored as binary, or that has a
+GeoArrow encoding (only \code{"WKB"} is read), is an error that names the
+column or the encoding.
+}
 \examples{
 spatial_path <- system.file("extdata", "spatial", package = "DuckDBSpatial")
 ddb <- readGeoParquet(spatial_path)

@@ -349,6 +349,10 @@ layerBboxRange <- function(x, xmin, xmax, ymin, ymax, x_col = "x", y_col = "y",
 #'   layer.
 #' @param transform A \code{CoordinateTransform} or affine matrix (must be
 #'   2-D-expressible; a dimensionality change errors).
+#'   The transform is applied to coordinates in (x, y) order. A transform
+#'   read from a dict that records its input or output axes as (y, x) is
+#'   refused; use \code{\link{ctBetween}} with the axis orders of the
+#'   coordinate systems to move points between systems with other orders.
 #' @param x_col,y_col Coordinate column names for point layers (default
 #'   \code{"x"}/\code{"y"}); set \code{x_col = NULL} to force the geometry path.
 #' @param geom Geometry column name for geometry layers (default
