@@ -36,9 +36,22 @@
     bbox
 }
 
-# Whether each geometry of an sfc has a Z coordinate
 .sfcHasZ <- function(sfc) {
+    if (is.null(attr(sfc, "z_range")))
+        return(rep(FALSE, length(sfc)))
     vapply(sfc, function(g) inherits(g, c("XYZ", "XYZM")), NA)
+}
+
+#' @importFrom sf st_geometry_type
+.sfcGeoParquetTypes <- function(sfc) {
+    cls <- class(sfc)[1L]
+    if (length(sfc) && is.null(attr(sfc, "z_range")) &&
+        cls %in% c("sfc_POINT", "sfc_LINESTRING", "sfc_POLYGON",
+                   "sfc_MULTIPOINT", "sfc_MULTILINESTRING",
+                   "sfc_MULTIPOLYGON", "sfc_GEOMETRYCOLLECTION"))
+        return(.geometryTypeToGeoParquet(sub("^sfc_", "", cls)))
+    .geometryTypeToGeoParquet(as.character(st_geometry_type(sfc)),
+                              .sfcHasZ(sfc))
 }
 
 #' @importFrom sf st_bbox st_crs st_geometry_type
@@ -48,8 +61,7 @@
         stop("package 'jsonlite' is required for writeGeoParquet(); ",
              "install with install.packages('jsonlite')")
 
-    types <- as.character(st_geometry_type(sfc))
-    geometry_types <- .geometryTypeToGeoParquet(types, .sfcHasZ(sfc))
+    geometry_types <- .sfcGeoParquetTypes(sfc)
 
     col_spec <- list(encoding = "WKB",
                      geometry_types = as.list(geometry_types))
@@ -103,8 +115,7 @@
              "reproject 'x' to match before appending")
 
     old_types <- unlist(old_spec[["geometry_types"]])
-    new_types <- .geometryTypeToGeoParquet(as.character(st_geometry_type(sfc)),
-                                           .sfcHasZ(sfc))
+    new_types <- .sfcGeoParquetTypes(sfc)
     old_spec[["geometry_types"]] <- as.list(unique(c(old_types, new_types)))
 
     old_bbox <- old_spec[["bbox"]]

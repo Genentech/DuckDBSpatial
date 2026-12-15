@@ -1,6 +1,6 @@
 Package: DuckDBSpatial
-Version: 1.1.3
-Date: 2026-12-13
+Version: 1.1.4
+Date: 2026-12-15
 Title: DuckDB-Backed Spatial Data Structures
 Description:
     Provides DuckDB-backed implementations of spatial data structures for efficient
