@@ -733,7 +733,37 @@ function(x, ..., crs = NA_integer_, GeoJSON = FALSE, WKB = FALSE, geom = "geomet
         col <- unclass(col)
     empty <- as.raw(c(0x01, 0x07, 0, 0, 0, 0, 0, 0, 0))
     col[vapply(col, is.null, NA)] <- list(empty)
+    if (...length() == 0L && length(col) > 0L) {
+        out <- .wkbColumnToSfcFast(col)
+        if (!is.null(out)) {
+            st_crs(out) <- crs
+            return(out)
+        }
+    }
     st_as_sfc(structure(col, class = "WKB"), ..., crs = crs)
+}
+
+.wkbColumnToSfcFast <- function(col) {
+    tryCatch({
+        wkb <- wk::new_wk_wkb(col)
+        if (any(wk::wk_meta(wkb)$geometry_type %in% c(4L, 7L))) {
+            NULL
+        } else {
+            out <- st_as_sfc(wkb)
+            if (identical(attr(out, "n_empty"), 0L) && .allCoordsFinite(wkb)) out
+        }
+    }, error = function(e) NULL)
+}
+
+.allCoordsFinite <- function(wkb, block = 65536L) {
+    n <- length(wkb)
+    for (from in seq.int(1L, n, by = block)) {
+        v <- wk::wk_coords(wkb[from:min(n, from + block - 1L)])
+        v <- v[setdiff(names(v), c("feature_id", "part_id", "ring_id"))]
+        if (!all(vapply(v, function(a) all(is.finite(a)), NA)))
+            return(FALSE)
+    }
+    TRUE
 }
 
 #' @importFrom sf st_as_sfc
@@ -1675,9 +1705,15 @@ st_filter.DuckDBTable <- function(x, y, ..., .predicate = st_intersects) {
     else sprintf("ST_GeomFromText(%s)", ref)
 }
 
+.sfcUniformDim <- function(sfc) {
+    if (is.null(attr(sfc, "z_range")) && is.null(attr(sfc, "m_range")))
+        return(TRUE)
+    length(unique(vapply(sfc, function(g) class(g)[1L], ""))) <= 1L
+}
+
 #' @importFrom DuckDBDataFrame DuckDBDataFrame acquireDuckDBConn
 #' @importFrom dplyr copy_to mutate sql
-#' @importFrom sf st_as_sfc st_as_text st_geometry st_sfc
+#' @importFrom sf st_as_binary st_as_sfc st_as_text st_geometry st_sfc
 .as_duckdb_table <- function(x, conn = NULL) {
     if (is(x, "DuckDBTable"))
         return(x)
@@ -1715,11 +1751,13 @@ st_filter.DuckDBTable <- function(x, y, ..., .predicate = st_intersects) {
                  "'geometry' column is an 'sfc' or a list of raw WKB")
         }
     }
-    df[[geomcol]] <- .wkt(sfc)
+    wkb <- .sfcUniformDim(sfc)
+    df[[geomcol]] <- if (wkb) st_as_binary(sfc, hex = TRUE) else .wkt(sfc)
     tmp <- copy_to(conn, df, name = .duckdbspatial_tmp_counter(),
                    temporary = TRUE, overwrite = TRUE)
     geomcol_sql <- gsub('"', '""', geomcol, fixed = TRUE)
-    cast <- setNames(list(sql(sprintf('ST_GeomFromText("%s")', geomcol_sql))), geomcol)
+    cast <- setNames(list(sql(sprintf('%s("%s")',
+        if (wkb) "ST_GeomFromHEXWKB" else "ST_GeomFromText", geomcol_sql))), geomcol)
     tmp <- mutate(tmp, !!!cast)
     DuckDBDataFrame(tmp)
 }

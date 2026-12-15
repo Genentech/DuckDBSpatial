@@ -49,6 +49,47 @@ test_that("ctPath errors when two shortest paths tie (ambiguous)", {
     expect_error(ctPath(g, "a", "b"), "ambiguous")
 })
 
+test_that("ctPath picks the one shortest path and counts the ties exactly", {
+    # a->b direct, a->m->b, and a second parallel a->b edge: two shortest paths
+    g <- ctGraph(list(
+        list(input = "a", output = "b", transform = ctTranslation(c(1, 0))),
+        list(input = "a", output = "m", transform = ctTranslation(c(2, 0))),
+        list(input = "m", output = "b", transform = ctTranslation(c(3, 0)))))
+    expect_identical(ctPath(g, "a", "b")$translation, c(1, 0))
+    g2 <- ctGraph(list(
+        list(input = "a", output = "b", transform = ctTranslation(c(1, 0))),
+        list(input = "a", output = "b", transform = ctTranslation(c(5, 0)))))
+    expect_error(ctPath(g2, "a", "b"), "2 shortest paths tie")
+    # a directed edge (a dimension-changing affine has no inverse) is one way only
+    g3 <- ctGraph(list(list(input = "a", output = "b",
+                            transform = ctAffine(rbind(c(1, 0, 0, 0), c(0, 1, 0, 0))))))
+    expect_s3_class(ctPath(g3, "a", "b"), "CoordinateTransform")
+    expect_error(ctPath(g3, "b", "a"), "no coordinate-transform path")
+    # of two ways to reach c, the shorter one wins and is not a tie
+    g4 <- ctGraph(list(
+        list(input = "a", output = "b", transform = ctTranslation(c(1, 0))),
+        list(input = "b", output = "c", transform = ctTranslation(c(10, 0))),
+        list(input = "a", output = "x", transform = ctTranslation(c(2, 0))),
+        list(input = "x", output = "y", transform = ctTranslation(c(3, 0))),
+        list(input = "y", output = "c", transform = ctTranslation(c(4, 0)))))
+    expect_equal(ctApply(ctPath(g4, "a", "c"), rbind(c(0, 0)), c("x", "y"), c("x", "y")),
+                 rbind(c(11, 0)))
+})
+
+test_that("ctPath on a dense graph does not list every simple path", {
+    # 14 nodes joined pairwise: millions of simple paths, one shortest (the edge itself)
+    n <- 14L
+    pairs <- t(utils::combn(n, 2L))
+    edges <- lapply(seq_len(nrow(pairs)), function(k)
+        list(input = paste0("s", pairs[k, 1L]), output = paste0("s", pairs[k, 2L]),
+             transform = ctTranslation(c(k, 0))))
+    g <- ctGraph(edges)
+    elapsed <- system.time(tf <- ctPath(g, "s1", "s14"))[["elapsed"]]
+    k <- which(pairs[, 1L] == 1L & pairs[, 2L] == n)
+    expect_identical(tf$translation, c(k, 0))
+    expect_lt(elapsed, 5)
+})
+
 test_that("ctBetween composes a multi-hop path", {
     g <- ctGraph(list(
         list(input = "a", output = "m", transform = ctScale(c(2, 2))),

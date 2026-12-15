@@ -1,3 +1,31 @@
+# DuckDBSpatial 1.0.4
+
+## Behavior changes
+
+- A table of points that is sent to DuckDB (`st_join()` of a lazy table with an `sf`
+  object, `.as_duckdb_table()`) goes as hex WKB, which keeps what text does not. A point
+  with an infinite coordinate was sent as `POINT EMPTY` and so as no geometry, and the sign
+  of `-0` was lost. Both are kept now. All finite values are bit for bit as they were.
+  An `sfc` that mixes dimensions (XY and XYZ members) is still sent as text.
+
+## Performance
+
+- Reading a WKB column into an `sfc` uses `wk` when every geometry is a single finite
+  one, with the fallback to `sf` for what `wk` reads differently (empty geometries, a
+  collection, a coordinate that is not finite): 1e6 points 3.7 s to 1.0 s, 1e5 mixed
+  polygons and multipolygons 1.7 s to 0.3 s. Lazy `st_as_sf()` and `writeGeoParquet()` of a
+  lazy table follow (`writeGeoParquet()` 1.3 s to 0.24 s for 2e5 points).
+- Sending an `sf` table to DuckDB is 18 to 42 times faster (1e4 polygons 4.3 s to 0.1 s).
+- `writeGeoParquet()` finds the geometry types and the presence of Z once and not twice
+  per column, and builds the metadata of 1e6 points in 5 ms where it took 3 s
+  (`writeGeoParquet()` of 1e6 points 5.5 s to 0.74 s).
+- `ctPath()` searches the transform graph breadth first. Enumerating every simple path
+  took seconds for a graph of 12 nodes with many edges; the result and the errors for ties,
+  missing paths and unknown systems are the same.
+- `layerBboxRange()` of a layer adds one plain comparison per coordinate in front of the
+  guarded one, so DuckDB skips the row groups outside the box (1e6 Morton-sorted points,
+  a 1 percent box: 1.07 s to 0.55 s). The rows are the rows of the guarded test.
+
 # DuckDBSpatial 1.0.3
 
 ## Bug fixes

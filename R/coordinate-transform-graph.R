@@ -93,23 +93,6 @@ ctGraph <- function(edges, systems = NULL) {
               class = "CTgraph")
 }
 
-# Enumerate all simple paths from `from` to `to` as lists of edges.
-.ctSimplePaths <- function(adj, from, to) {
-    results <- list()
-    walk <- function(node, visited, acc) {
-        if (identical(node, to)) {
-            results[[length(results) + 1L]] <<- acc
-            return()
-        }
-        for (e in adj[[node]]) {
-            if (!(e$to %in% visited))
-                walk(e$to, c(visited, e$to), c(acc, list(e)))
-        }
-    }
-    walk(from, from, list())
-    results
-}
-
 #' Resolve the transform between two coordinate systems
 #'
 #' Finds the shortest path in a \code{\link{ctGraph}} from \code{from} to
@@ -134,15 +117,42 @@ ctPath <- function(graph, from, to) {
     if (!(to %in% graph$nodes))
         stop("unknown coordinate system: ", to)
     if (identical(from, to)) return(ctIdentity())
-    paths <- .ctSimplePaths(graph$adj, from, to)
-    if (!length(paths))
+    adj <- graph$adj
+    dist <- structure(0L, names = from)
+    npaths <- structure(1, names = from)
+    via <- list()
+    frontier <- from
+    while (length(frontier) && is.na(dist[to])) {
+        reached <- character()
+        for (node in frontier) {
+            for (e in adj[[node]]) {
+                nxt <- e$to
+                if (is.na(dist[nxt])) {
+                    dist[[nxt]] <- dist[[node]] + 1L
+                    npaths[[nxt]] <- 0
+                    reached <- c(reached, nxt)
+                }
+                if (dist[[nxt]] == dist[[node]] + 1L) {
+                    npaths[[nxt]] <- npaths[[nxt]] + npaths[[node]]
+                    if (is.null(via[[nxt]]))
+                        via[[nxt]] <- list(node = node, edge = e)
+                }
+            }
+        }
+        frontier <- unique(reached)
+    }
+    if (is.na(dist[to]))
         stop("no coordinate-transform path from '", from, "' to '", to, "'")
-    lens <- lengths(paths)
-    shortest <- paths[lens == min(lens)]
-    if (length(shortest) > 1L)
+    if (npaths[[to]] > 1)
         stop("ambiguous coordinate-transform path from '", from, "' to '", to,
-             "': ", length(shortest), " shortest paths tie")
-    edges <- shortest[[1L]]
+             "': ", format(npaths[[to]], scientific = FALSE),
+             " shortest paths tie")
+    edges <- list()
+    node <- to
+    while (!identical(node, from)) {
+        edges <- c(list(via[[node]]$edge), edges)
+        node <- via[[node]]$node
+    }
     transforms <- lapply(edges, function(e) e$transform)
     if (length(transforms) == 1L) transforms[[1L]] else ctSequence(transforms)
 }

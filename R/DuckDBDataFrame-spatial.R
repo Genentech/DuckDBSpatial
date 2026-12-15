@@ -329,8 +329,22 @@ layerBboxRange <- function(x, xmin, xmax, ymin, ymax, x_col = "x", y_col = "y",
         zv <- x[[z_col]]
         keep <- keep & zv >= zmin & zv <= zmax
     }
+    plain <- function(v, lo, hi) {
+        has_lo <- .isFiniteBound(lo)
+        has_hi <- .isFiniteBound(hi)
+        if (has_lo && has_hi) sql_call(v, "between", lo, hi)
+        else if (has_lo) sql_call(v, ">=", lo)
+        else if (has_hi) sql_call(v, "<=", hi)
+    }
+    terms <- list(plain(xv, xmin, xmax), plain(yv, ymin, ymax))
+    if (use_z)
+        terms <- c(terms, list(plain(zv, zmin, zmax)))
+    for (term in rev(Filter(Negate(is.null), terms)))
+        keep <- term & keep
     x[keep, ]
 }
+
+.isFiniteBound <- function(v) is.numeric(v) && length(v) == 1L && is.finite(v)
 
 #' Apply a coordinate transform to a spatial layer
 #'
